@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>脈衝星計時實驗室 Pulsar Timing</title>
+<style>
+:root{--bg:#070b1a;--card:#111833;--card2:#0c1228;--ink:#e8ecff;--mut:#9aa6d8;--acc:#ffd166;--acc2:#6ee7ff;--bad:#ff7b7b;--ok:#8dffb0;--line:#2a3566}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 500px at 80% -10%,#23306e,transparent),var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+header,main,footer{max-width:1080px;margin:auto;padding:16px}h1{margin:.2em 0;font-size:clamp(1.6rem,5vw,2.5rem)}h2{font-size:1.15rem;margin:.2em 0 .6em;color:var(--acc)}h3{font-size:1rem;color:var(--acc2)}
+.sub{color:var(--mut)}.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:820px){.grid{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:14px;padding:16px}
+label{display:block;margin:12px 0 4px;font-weight:600}input[type=range]{width:100%;accent-color:var(--acc)}input[type=number],select{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0a0f24;color:var(--ink)}
+button{background:#1d2a5e;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;margin:4px 4px 4px 0;cursor:pointer;font-size:.95rem}button:hover,button.on{background:var(--acc);color:#201600;font-weight:700}
+canvas{width:100%;height:auto;background:#05081a;border:1px solid var(--line);border-radius:10px;display:block}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 12px}.kv b{color:var(--acc);text-align:right;font-variant-numeric:tabular-nums}.kv span{color:var(--mut)}
+.note{font-size:.9rem;color:var(--mut);border-left:3px solid var(--acc);padding:6px 10px;background:#ffffff10;border-radius:0 8px 8px 0}
+.warn{border-left-color:var(--bad)}code{color:var(--acc2)}table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{padding:6px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--acc2)}
+footer{color:var(--mut);font-size:.88rem}.big{font-size:1.25rem;color:var(--acc);font-weight:800}
+</style>
+</head>
+<body>
+<header>
+<h1>🌀 脈衝星計時實驗室</h1>
+<p class="sub">調整自轉週期 <b>P</b> 與週期變化率 <b>Ṗ（P-dot）</b>，即時推算特徵年齡、表面磁場、自轉減速光度，並模擬脈衝輪廓與星震（glitch）後的頻率恢復。</p>
+<p class="note">⚠️ 教學模型：以下皆為<b>估計／近似</b>公式（假設磁偶極輻射煞車、轉動慣量 I≈10⁴⁵ g·cm²、初始週期遠小於現今週期等），不是觀測資料，也不代表任何真實脈衝星的精確參數。預設天體的 P、Ṗ 為文獻約值。</p>
+<div id="presets"></div>
+</header>
+<main class="grid">
+<section class="card">
+<h2>🎛️ 計時參數</h2>
+<label>週期 P（對數滑桿）：<span id="pVal"></span></label>
+<input id="pSlider" type="range" min="-3" max="1" step="0.001" value="-1.476">
+<label>Ṗ = dP/dt（對數滑桿，無因次 s/s）：<span id="pdotVal"></span></label>
+<input id="pdotSlider" type="range" min="-21" max="-9" step="0.001" value="-12.376">
+<label>煞車指數 n（Ṗ ∝ P<sup>2−n</sup>；純磁偶極 n=3）：<span id="nVal"></span></label>
+<input id="nSlider" type="range" min="1" max="5" step="0.05" value="3">
+<label>脈衝佔空比 duty cycle（%）：<span id="dutyVal"></span></label>
+<input id="dutySlider" type="range" min="1" max="40" step="0.5" value="8">
+<button id="playBtn">⏸ 暫停動畫</button>
+<p class="note">毫秒脈衝星的 Ṗ 小至 10⁻²⁰，磁星可達 10⁻¹¹ 以上——所以兩支滑桿都用對數刻度。真實計時還需修正地球運動、星際色散（DM）與相對論效應，本頁未包含。</p>
+</section>
+
+<section class="card">
+<h2>📐 推算結果（近似）</h2>
+<div class="kv">
+<span>自轉頻率 ν = 1/P</span><b id="rFreq"></b>
+<span>特徵年齡 τ<sub>c</sub> = P/(2Ṗ)</span><b id="rAge"></b>
+<span>表面磁場 B ≈ 3.2×10¹⁹√(PṖ) G</span><b id="rB"></b>
+<span>自轉減速光度 Ė = 4π²IṖ/P³</span><b id="rEdot"></b>
+<span>光柱半徑 R<sub>LC</sub> = cP/(2π)</span><b id="rLC"></b>
+<span>P̈（由 n 推算）= nṖ²/P</span><b id="rPddot"></b>
+<span>每世紀週期變長 ΔP</span><b id="rCentury"></b>
+<span>分類（粗略）</span><b id="rClass"></b>
+</div>
+<p class="note">B 的公式假設磁軸與自轉軸垂直、半徑 10 km；幾何不同可差數倍。τ<sub>c</sub> 在初始週期不可忽略或 n≠3 時會系統性偏離真實年齡（蟹狀星雲脈衝星 τ<sub>c</sub>≈1,260 年，真實約 970 年）。</p>
+</section>
+
+<section class="card wide">
+<h2>📡 脈衝輪廓動畫（示意）</h2>
+<canvas id="profile" width="960" height="340"></canvas>
+<p class="note">上：旋轉的輻射錐（燈塔模型示意，角度未依比例）；下：望遠鏡收到的脈衝輪廓——主脈衝＋較弱的次脈衝（高斯成分模型）。真實輪廓形狀取決於輻射束幾何與頻率，此為教學近似。動畫速度已放慢，不代表真實自轉。</p>
+</section>
+
+<section class="card">
+<h2>🗺️ P–Ṗ 圖</h2>
+<canvas id="ppdot" width="640" height="480"></canvas>
+<p class="note">對數座標。斜線為等 B 與等 τ<sub>c</sub> 線（近似）；點為預設天體約值，黃圈為目前參數。毫秒脈衝星聚集在左下（被伴星吸積「回收」加速），磁星在右上。</p>
+</section>
+
+<section class="card">
+<h2>💥 星震 Glitch 模擬</h2>
+<label>頻率跳變 Δν/ν（對數）：<span id="glitchVal"></span></label>
+<input id="glitchSlider" type="range" min="-9" max="-5" step="0.05" value="-6">
+<label>恢復時間常數 τ（天）：<span id="tauVal"></span></label>
+<input id="tauSlider" type="range" min="1" max="500" step="1" value="60">
+<label>可恢復比例 Q（%）：<span id="qVal"></span></label>
+<input id="qSlider" type="range" min="0" max="100" step="1" value="50">
+<button id="glitchBtn">💥 觸發星震</button>
+<div class="kv" style="margin-top:10px">
+<span>Δν（跳變量）</span><b id="rDnu"></b>
+<span>ΔP ≈ −P·(Δν/ν)</span><b id="rDP"></b>
+<span>星震後經過</span><b id="rGlitchT"></b>
+<span>目前頻率殘差 Δν(t)/ν</span><b id="rResid"></b>
+</div>
+<canvas id="glitchCanvas" width="640" height="300" style="margin-top:10px"></canvas>
+<p class="note">模型：Δν(t)/ν = (Δν/ν)·[(1−Q) + Q·e<sup>−t/τ</sup>]，即一部分永久保留、一部分指數衰減恢復（近似）。真實星震（如船帆座 Vela 約每 3 年一次 Δν/ν∼10⁻⁶）被認為與中子星內部超流渦旋突然解釘有關，細節仍在研究中。</p>
+</section>
+
+<section class="card wide">
+<h2>🔭 預設天體（P、Ṗ 為約值）</h2>
+<table><thead><tr><th>天體</th><th>P</th><th>Ṗ</th><th>τ<sub>c</sub>（估計）</th><th>B（估計）</th><th>說明</th></tr></thead><tbody id="presetTable"></tbody></table>
+</section>
+</main>
+<footer>
+<p><b>免責聲明 Disclaimer：</b>本網站為非營利教育／資訊用途的教學模型，所有數值皆為公式估計與近似，不構成專業天文研究或任何專業建議；真實脈衝星參數請查閱 ATNF Pulsar Catalogue 等原始資料庫。</p>
+</footer>
+<script>
+"use strict";
+const C=299792458, I_MOMENT=1e45, SEC_YR=365.25*86400;
+const PRESETS=[
+ {id:"crab",name:"蟹狀星雲 Crab (B0531+21)",P:0.033392,Pdot:4.21e-13,note:"1054 年超新星遺跡，年輕高能"},
+ {id:"vela",name:"船帆座 Vela (B0833−45)",P:0.089328,Pdot:1.25e-13,note:"星震最頻繁著名個案"},
+ {id:"b1919",name:"B1919+21（首顆發現）",P:1.337301,Pdot:1.35e-15,note:"1967 年發現的「小綠人」訊號"},
+ {id:"msp",name:"J0437−4715（毫秒脈衝星）",P:0.005757,Pdot:5.73e-20,note:"被吸積回收加速的老年脈衝星"},
+ {id:"magnetar",name:"SGR 1806−20（磁星）",P:7.547,Pdot:4.8e-11,note:"磁場約 10¹⁵ G，2004 年巨型閃焰"}
+];
+const state={P:0.033392,Pdot:4.21e-13,n:3,duty:8,playing:true,phase:0,glitchSize:1e-6,glitchTauDays:60,glitchQ:0.5,glitchT:null,preset:"crab"};
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+function freq(P){return P>0?1/P:0}
+function charAgeYr(P,Pdot){return (P>0&&Pdot>0)?P/(2*Pdot)/SEC_YR:Infinity}
+function magneticFieldG(P,Pdot){return (P>0&&Pdot>0)?3.2e19*Math.sqrt(P*Pdot):0}
+function spinDownLum(P,Pdot){return (P>0&&Pdot>0)?4*Math.PI*Math.PI*I_MOMENT*Pdot/Math.pow(P,3):0}
+function lightCylinderKm(P){return C*P/(2*Math.PI)/1000}
+function pddot(P,Pdot,n){return P>0?n*Pdot*Pdot/P:0}
+function classify(P,Pdot){const B=magneticFieldG(P,Pdot);
+ if(P<0.02)return"毫秒脈衝星（回收型）"; if(B>1e14)return"磁星等級磁場";
+ if(charAgeYr(P,Pdot)<1e5)return"年輕脈衝星"; if(P>2)return"長週期／老化脈衝星"; return"一般（正常）脈衝星";}
+function glitchResidual(tDays,size,tauDays,Q){if(tDays==null||tDays<0)return 0;
+ return size*((1-Q)+Q*Math.exp(-tDays/Math.max(tauDays,1e-9)))}
+function pulseProfile(phase,dutyPct){ // phase 0..1, main + interpulse gaussians (wrapped)
+ const sigma=Math.max(dutyPct/100,0.002)/2.355; let v=0;
+ for(const [mu,amp] of [[0.25,1],[0.72,0.35]]){
+  let d=Math.abs(((phase-mu)%1+1.5)%1-0.5); v+=amp*Math.exp(-0.5*(d/sigma)*(d/sigma));}
+ return v;}
+function fmtSci(x,unit){if(!isFinite(x))return"∞ "+unit; if(x===0)return"0 "+unit;
+ const e=Math.floor(Math.log10(Math.abs(x)));
+ if(e>=-3&&e<6)return x.toLocaleString("zh-Hant",{maximumSignificantDigits:4})+" "+unit;
+ const m=x/Math.pow(10,e); const sup=String(e).replace(/-/g,"⁻").replace(/\d/g,d=>"⁰¹²³⁴⁵⁶⁷⁸⁹"[d]);
+ return m.toFixed(2)+"×10"+sup+" "+unit;}
+function fmtAge(yr){if(!isFinite(yr))return"∞"; if(yr<1e4)return yr.toFixed(0)+" 年";
+ if(yr<1e8)return (yr/1e4).toFixed(2)+" 萬年"; return (yr/1e8).toFixed(2)+" 億年";}
+const $=id=>document.getElementById(id);
+function ctxOf(id){try{const c=$(id);return c&&c.getContext?c.getContext("2d"):null}catch(e){return null}}
+function render(){
+ $("pVal").textContent=state.P<1?(state.P*1000).toFixed(3)+" ms":state.P.toFixed(4)+" s";
+ $("pdotVal").textContent=fmtSci(state.Pdot,"");
+ $("nVal").textContent=state.n.toFixed(2); $("dutyVal").textContent=state.duty+" %";
+ $("glitchVal").textContent=fmtSci(state.glitchSize,""); $("tauVal").textContent=state.glitchTauDays+" 天";
+ $("qVal").textContent=Math.round(state.glitchQ*100)+" %";
+ $("rFreq").textContent=freq(state.P).toFixed(3)+" Hz";
+ $("rAge").textContent=fmtAge(charAgeYr(state.P,state.Pdot))+"（估計）";
+ $("rB").textContent=fmtSci(magneticFieldG(state.P,state.Pdot),"G");
+ $("rEdot").textContent=fmtSci(spinDownLum(state.P,state.Pdot),"erg/s");
+ $("rLC").textContent=lightCylinderKm(state.P).toLocaleString("zh-Hant",{maximumFractionDigits:0})+" km";
+ $("rPddot").textContent=fmtSci(pddot(state.P,state.Pdot,state.n),"s/s²");
+ $("rCentury").textContent=fmtSci(state.Pdot*100*SEC_YR,"s");
+ $("rClass").textContent=classify(state.P,state.Pdot);
+ $("rDnu").textContent=fmtSci(freq(state.P)*state.glitchSize,"Hz");
+ $("rDP").textContent=fmtSci(-state.P*state.glitchSize,"s");
+ $("rGlitchT").textContent=state.glitchT==null?"尚未觸發":state.glitchT.toFixed(1)+" 天";
+ $("rResid").textContent=fmtSci(glitchResidual(state.glitchT,state.glitchSize,state.glitchTauDays,state.glitchQ),"");
+ drawProfile(); drawPPdot(); drawGlitch();
+}
+function drawProfile(){const g=ctxOf("profile");if(!g)return;const W=960,H=340;
+ g.clearRect(0,0,W,H);g.fillStyle="#05081a";g.fillRect(0,0,W,H);
+ // stars
+ g.fillStyle="#ffffff55";for(let i=0;i<70;i++){g.fillRect((i*137)%W,(i*89)%150,2,2)}
+ const cx=180,cy=82,R=34,ang=state.phase*2*Math.PI;
+ // beams
+ for(const s of [0,Math.PI]){const a=ang+s;const grd=g.createLinearGradient(cx,cy,cx+Math.cos(a)*150,cy+Math.sin(a)*150);
+  grd.addColorStop(0,"rgba(255,209,102,.85)");grd.addColorStop(1,"rgba(255,209,102,0)");
+  g.fillStyle=grd;g.beginPath();g.moveTo(cx,cy);
+  g.lineTo(cx+Math.cos(a-0.16)*150,cy+Math.sin(a-0.16)*150);
+  g.lineTo(cx+Math.cos(a+0.16)*150,cy+Math.sin(a+0.16)*150);g.closePath();g.fill();}
+ const sg=g.createRadialGradient(cx-10,cy-10,4,cx,cy,R);sg.addColorStop(0,"#cfe8ff");sg.addColorStop(1,"#3355aa");
+ g.fillStyle=sg;g.beginPath();g.arc(cx,cy,R,0,7);g.fill();
+ g.strokeStyle="#9aa6d8";g.setLineDash([4,4]);g.beginPath();g.moveTo(cx,cy-70);g.lineTo(cx,cy+70);g.stroke();g.setLineDash([]);
+ g.fillStyle="#e8ecff";g.font="15px system-ui";g.fillText("中子星（示意）",cx-42,cy+92);
+ g.fillText("視線 →",W-110,cy);g.strokeStyle="#6ee7ff";g.beginPath();g.moveTo(cx+170,cy);g.lineTo(W-20,cy);g.stroke();
+ // profile axes
+ const x0=60,x1=W-30,y0=185,y1=H-35;g.strokeStyle="#2a3566";g.strokeRect(x0,y0,x1-x0,y1-y0);
+ g.fillStyle="#9aa6d8";g.fillText("脈衝輪廓：強度 vs 相位（兩週期）",x0,y0-8);g.fillText("相位 →",x1-60,H-10);
+ g.strokeStyle="#ffd166";g.lineWidth=2.5;g.beginPath();
+ for(let i=0;i<=400;i++){const ph=i/200,x=x0+(x1-x0)*i/400,y=y1-pulseProfile(ph%1,state.duty)*(y1-y0)*0.92;
+  i===0?g.moveTo(x,y):g.lineTo(x,y)}g.stroke();g.lineWidth=1;
+ const px=x0+(x1-x0)*((state.phase%1)/2+0.125); // marker synced roughly to main pulse sweep
+ g.strokeStyle="#6ee7ff";g.beginPath();g.moveTo(px,y0);g.lineTo(px,y1);g.stroke();
+}
+function drawPPdot(){const g=ctxOf("ppdot");if(!g)return;const W=640,H=480,m=64;
+ const xMin=-3,xMax=1.2,yMin=-21,yMax=-9;
+ const X=p=>m+(W-m-16)*(Math.log10(p)-xMin)/(xMax-xMin);
+ const Y=d=>H-m-(H-m-16)*(Math.log10(d)-yMin)/(yMax-yMin);
+ g.clearRect(0,0,W,H);g.fillStyle="#05081a";g.fillRect(0,0,W,H);
+ g.strokeStyle="#2a3566";g.fillStyle="#9aa6d8";g.font="13px system-ui";
+ for(let e=-3;e<=1;e++){g.beginPath();g.moveTo(X(Math.pow(10,e)),16);g.lineTo(X(Math.pow(10,e)),H-m);g.stroke();
+  g.fillText("10"+String(e).replace(/-/g,"⁻"),X(Math.pow(10,e))-12,H-m+20)}
+ for(let e=-21;e<=-9;e+=3){g.beginPath();g.moveTo(m,Y(Math.pow(10,e)));g.lineTo(W-16,Y(Math.pow(10,e)));g.stroke();
+  g.fillText("10"+String(e).replace(/-/g,"⁻"),8,Y(Math.pow(10,e))+4)}
+ g.fillText("P (s) →",W-90,H-12);g.fillText("Ṗ",m-24,26);
+ // constant B lines: Pdot=(B/3.2e19)^2/P ; constant age: Pdot=P/(2 tau)
+ const line=(fn,color,label)=>{g.strokeStyle=color;g.beginPath();let started=false;
+  for(let i=0;i<=80;i++){const P=Math.pow(10,xMin+(xMax-xMin)*i/80),d=fn(P);
+   if(d<Math.pow(10,yMin)||d>Math.pow(10,yMax)){started=false;continue}
+   started?g.lineTo(X(P),Y(d)):g.moveTo(X(P),Y(d));started=true}g.stroke();
+  g.fillStyle=color;g.fillText(label,m+8,Y(fn(Math.pow(10,xMin+0.1)))-6)};
+ line(P=>Math.pow(1e12/3.2e19,2)/P,"#6ee7ff","B=10¹² G");
+ line(P=>Math.pow(1e15/3.2e19,2)/P,"#ff7b7b","B=10¹⁵ G");
+ line(P=>P/(2*1e4*SEC_YR),"#8dffb0","τ=10⁴ 年");
+ line(P=>P/(2*1e9*SEC_YR),"#8dffb0","τ=10⁹ 年");
+ for(const p of PRESETS){g.fillStyle="#e8ecff";g.beginPath();g.arc(X(p.P),Y(p.Pdot),5,0,7);g.fill();
+  g.fillStyle="#9aa6d8";g.fillText(p.name.split("（")[0].split(" ")[0],X(p.P)+8,Y(p.Pdot)+4)}
+ g.strokeStyle="#ffd166";g.lineWidth=3;g.beginPath();g.arc(X(state.P),Y(state.Pdot),11,0,7);g.stroke();g.lineWidth=1;
+}
+function drawGlitch(){const g=ctxOf("glitchCanvas");if(!g)return;const W=640,H=300,m=54;
+ g.clearRect(0,0,W,H);g.fillStyle="#05081a";g.fillRect(0,0,W,H);
+ const tMax=Math.max(3*state.glitchTauDays,30);
+ const X=t=>m+(W-m-16)*t/tMax, Y=v=>H-40-(H-80)*(v/state.glitchSize);
+ g.strokeStyle="#2a3566";g.strokeRect(m,20,W-m-16,H-60);
+ g.fillStyle="#9aa6d8";g.font="13px system-ui";
+ g.fillText("Δν/ν 殘差",m,14);g.fillText("星震後天數 →（至 "+tMax.toFixed(0)+" 天）",W-210,H-12);
+ g.strokeStyle="#ff7b7b";g.lineWidth=2.5;g.beginPath();
+ for(let i=0;i<=200;i++){const t=tMax*i/200,v=glitchResidual(t,state.glitchSize,state.glitchTauDays,state.glitchQ);
+  i===0?g.moveTo(X(t),Y(v)):g.lineTo(X(t),Y(v))}g.stroke();g.lineWidth=1;
+ if(state.glitchT!=null){const t=Math.min(state.glitchT,tMax);
+  g.fillStyle="#ffd166";g.beginPath();g.arc(X(t),Y(glitchResidual(t,state.glitchSize,state.glitchTauDays,state.glitchQ)),6,0,7);g.fill();}
+}
+function setP(P){state.P=clamp(P,1e-3,10);$("pSlider").value=Math.log10(state.P);render();return state.P}
+function setPdot(d){state.Pdot=clamp(d,1e-21,1e-9);$("pdotSlider").value=Math.log10(state.Pdot);render();return state.Pdot}
+function applyPreset(id){const p=PRESETS.find(x=>x.id===id);if(!p)return null;
+ state.preset=id;state.P=p.P;state.Pdot=p.Pdot;
+ $("pSlider").value=Math.log10(p.P);$("pdotSlider").value=Math.log10(p.Pdot);
+ document.querySelectorAll(".preset").forEach(b=>b.classList.toggle("on",b.dataset.id===id));
+ render();return p}
+function triggerGlitch(){state.glitchT=0;render();return state.glitchT}
+function advance(dt){if(!state.playing)return state.phase;
+ state.phase=(state.phase+dt*0.35)%1;
+ if(state.glitchT!=null)state.glitchT+=dt*8; // accelerated: 8 days per real second
+ render();return state.phase}
+// build presets UI
+const box=$("presets");
+for(const p of PRESETS){const b=document.createElement("button");b.className="preset";b.dataset.id=p.id;
+ b.textContent=p.name;b.addEventListener("click",()=>applyPreset(p.id));box.appendChild(b)}
+$("presetTable").innerHTML=PRESETS.map(p=>"<tr><td>"+p.name+"</td><td>"+(p.P<1?(p.P*1000).toFixed(2)+" ms":p.P.toFixed(3)+" s")+
+ "</td><td>"+fmtSci(p.Pdot,"")+"</td><td>"+fmtAge(charAgeYr(p.P,p.Pdot))+"</td><td>"+fmtSci(magneticFieldG(p.P,p.Pdot),"G")+
+ "</td><td>"+p.note+"</td></tr>").join("");
+$("pSlider").addEventListener("input",e=>{state.P=Math.pow(10,parseFloat(e.target.value));state.preset=null;render()});
+$("pdotSlider").addEventListener("input",e=>{state.Pdot=Math.pow(10,parseFloat(e.target.value));state.preset=null;render()});
+$("nSlider").addEventListener("input",e=>{state.n=parseFloat(e.target.value);render()});
+$("dutySlider").addEventListener("input",e=>{state.duty=parseFloat(e.target.value);render()});
+$("glitchSlider").addEventListener("input",e=>{state.glitchSize=Math.pow(10,parseFloat(e.target.value));render()});
+$("tauSlider").addEventListener("input",e=>{state.glitchTauDays=parseFloat(e.target.value);render()});
+$("qSlider").addEventListener("input",e=>{state.glitchQ=parseFloat(e.target.value)/100;render()});
+$("glitchBtn").addEventListener("click",triggerGlitch);
+$("playBtn").addEventListener("click",e=>{state.playing=!state.playing;
+ e.target.textContent=state.playing?"⏸ 暫停動畫":"▶ 播放動畫"});
+applyPreset("crab");
+let last=0;function loop(ts){if(last)advance(Math.min((ts-last)/1000,0.1));last=ts;
+ if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop)}
+if(typeof requestAnimationFrame==="function")requestAnimationFrame(loop);
+window.__app={state,PRESETS,freq,charAgeYr,magneticFieldG,spinDownLum,lightCylinderKm,pddot,classify,
+ glitchResidual,pulseProfile,fmtSci,fmtAge,setP,setPdot,applyPreset,triggerGlitch,advance,render,C,I_MOMENT,SEC_YR};
+</script>
+</body>
+</html>
