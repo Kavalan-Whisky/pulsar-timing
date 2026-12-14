@@ -1,6 +1,6 @@
 # 脈衝星計時實驗室 Pulsar Timing
 
-線上版：https://kavalan-whisky.github.io/pulsar-timing/
+線上版：https://whiskyboss.github.io/pulsar-timing/
 
 單一檔案（`index.html`，無外部相依）的互動教學網站，繁體中文介面。
 
